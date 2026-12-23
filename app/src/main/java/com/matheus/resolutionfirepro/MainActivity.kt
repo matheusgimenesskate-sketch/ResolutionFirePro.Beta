@@ -1,4 +1,4 @@
-package com.matheus.resolutionfirepro
+package com.resolutionfirepro.app
 
 import android.app.Activity
 import android.os.Bundle
