@@ -279,7 +279,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Erro no Shizuku: ${e.message}", Toast.LENGTH_LONG).show(); false
         }
     }
-
+private fun processoShizuku(cmd: String
   ): java.lang.Process? {
         return try {
             if (!Shizuku.pingBinder()) return null
