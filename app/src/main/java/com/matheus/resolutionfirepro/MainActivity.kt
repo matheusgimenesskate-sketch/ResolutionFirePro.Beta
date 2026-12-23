@@ -196,11 +196,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun comando(cmd: String): Boolean {
+        private fun comando(cmd: String): Boolean {
         return try {
-            Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null).waitFor() == 0
+            val metodo = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            metodo.isAccessible = true
+            val processo = metodo.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+            processo.waitFor() == 0
         } catch (e: Exception) { false }
-    }
+        }
 
     private fun aplicarEAbrir(pacote: String) {
         if (!pedirShizuku()) return
