@@ -1,7 +1,8 @@
 package com.resolutionfirepro.app
 
 import android.app.Activity
-import android.content.pm.PackageManager
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,7 +10,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -17,12 +20,15 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var conteudo: FrameLayout
-    private var fpsAtivo = true
+    private var fpsAtivo = false
     private var resolucao = "800x1600"
     private val resolucoes = listOf("1080x1920", "1080x1600", "1080x1440", "1080x1280", "800x1600")
+    private val prefs by lazy { getSharedPreferences("dados", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fpsAtivo = prefs.getBoolean("fps", false)
+        resolucao = prefs.getString("resolucao", "800x1600") ?: "800x1600"
         val raiz = LinearLayout(this)
         raiz.orientation = LinearLayout.VERTICAL
         raiz.setBackgroundColor(Color.BLACK)
@@ -31,6 +37,10 @@ class MainActivity : Activity() {
         raiz.addView(barraInferior())
         setContentView(raiz)
         mostrarInicio()
+    }
+
+    private fun appsAdicionados(): MutableSet<String> {
+        return prefs.getStringSet("apps", emptySet())?.toMutableSet() ?: mutableSetOf()
     }
 
     private fun fundo(cantos: Float, borda: Int = Color.DKGRAY): GradientDrawable {
@@ -65,12 +75,12 @@ class MainActivity : Activity() {
         tela.setPadding(45, 45, 45, 20)
         if (fpsAtivo) tela.addView(badgeFps(), LinearLayout.LayoutParams(-2, -2))
         val logo = texto("RESOLUTION\nFIRE PRO", 44f, Color.WHITE, true)
-        logo.setPadding(0, 40, 0, 40)
+        logo.setPadding(0, 30, 0, 30)
         tela.addView(logo)
         val temShizuku = try {
             packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
             true
-        } catch (e: PackageManager.NameNotFoundException) { false }
+        } catch (e: Exception) { false }
         val status = texto(if (temShizuku) "Shizuku  ✓" else "Shizuku  ✕", 20f,
             if (temShizuku) Color.GREEN else Color.RED)
         status.background = fundo(60f, Color.WHITE)
@@ -80,38 +90,122 @@ class MainActivity : Activity() {
         adicionar.text = "adicionar\nAPP"
         adicionar.setTextColor(Color.WHITE)
         adicionar.background = fundo(60f)
-        adicionar.setOnClickListener {
-            Toast.makeText(this, "Seletor de apps vem na próxima etapa", Toast.LENGTH_SHORT).show()
-        }
+        adicionar.setOnClickListener { mostrarSeletor() }
         val p = LinearLayout.LayoutParams(-2, -2)
         p.gravity = Gravity.CENTER_HORIZONTAL
-        p.topMargin = 45
+        p.topMargin = 40
         tela.addView(adicionar, p)
-        val cards = LinearLayout(this)
-        cards.orientation = LinearLayout.HORIZONTAL
-        cards.setPadding(0, 45, 0, 0)
-        cards.addView(cardJogo("⬡", "Brawl Stars"))
-        cards.addView(cardJogo("🔥", "Free Fire"))
-        cards.addView(cardJogo("+", ""))
-        tela.addView(cards)
+        tela.addView(caixaApps())
         conteudo.addView(tela)
     }
 
-    private fun cardJogo(icone: String, nome: String): LinearLayout {
+    private fun caixaApps(): LinearLayout {
+        val caixa = LinearLayout(this)
+        caixa.orientation = LinearLayout.VERTICAL
+        caixa.background = fundo(60f)
+        caixa.setPadding(30, 30, 30, 30)
+        val lp = LinearLayout.LayoutParams(-1, 750)
+        lp.topMargin = 40
+        caixa.layoutParams = lp
+        val apps = appsAdicionados().toList()
+        if (apps.isEmpty()) {
+            caixa.gravity = Gravity.CENTER
+            val mais = texto("+", 60f, Color.WHITE)
+            mais.setOnClickListener { mostrarSeletor() }
+            caixa.addView(mais)
+        } else {
+            for (linha in apps.chunked(3)) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                for (pacote in linha) row.addView(cardApp(pacote))
+                caixa.addView(row)
+            }
+        }
+        return caixa
+    }
+
+    private fun cardApp(pacote: String): LinearLayout {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.gravity = Gravity.CENTER
         card.background = fundo(35f)
-        card.setPadding(15, 35, 15, 35)
-        card.addView(texto(icone, 34f, Color.rgb(255, 90, 0), true))
-        if (nome.isNotEmpty()) {
-            card.addView(texto(nome, 16f, Color.WHITE, true))
-            card.addView(texto(resolucao, 14f, Color.RED))
+        card.setPadding(15, 30, 15, 30)
+        try {
+            val info = packageManager.getApplicationInfo(pacote, 0)
+            val icone = ImageView(this)
+            icone.setImageDrawable(packageManager.getApplicationIcon(info))
+            card.addView(icone, LinearLayout.LayoutParams(130, 130))
+            card.addView(texto(packageManager.getApplicationLabel(info).toString(), 15f, Color.WHITE, true))
+        } catch (e: Exception) {
+            card.addView(texto(pacote, 13f))
+        }
+        card.addView(texto(resolucao, 14f, Color.RED, true))
+        card.setOnClickListener {
+            Toast.makeText(this, "Aplicar $resolucao via Shizuku: próxima etapa", Toast.LENGTH_SHORT).show()
+        }
+        card.setOnLongClickListener {
+            val apps = appsAdicionados()
+            apps.remove(pacote)
+            prefs.edit().putStringSet("apps", apps).apply()
+            mostrarInicio()
+            true
         }
         val p = LinearLayout.LayoutParams(0, -2, 1f)
-        p.setMargins(10, 0, 10, 0)
+        p.setMargins(10, 10, 10, 10)
         card.layoutParams = p
         return card
+    }
+
+    private fun mostrarSeletor() {
+        conteudo.removeAllViews()
+        val tela = LinearLayout(this)
+        tela.orientation = LinearLayout.VERTICAL
+        tela.setPadding(45, 45, 45, 20)
+        tela.addView(texto("ESCOLHA O APP", 28f, Color.WHITE, true))
+        val voltar = Button(this)
+        voltar.text = "← Voltar"
+        voltar.setTextColor(Color.WHITE)
+        voltar.background = fundo(60f)
+        voltar.setOnClickListener { mostrarInicio() }
+        tela.addView(voltar, LinearLayout.LayoutParams(-2, -2))
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val jaAdicionados = appsAdicionados()
+        val lista = packageManager.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .filter { it.activityInfo.packageName !in jaAdicionados }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val coluna = LinearLayout(this)
+        coluna.orientation = LinearLayout.VERTICAL
+        for (item in lista) {
+            val pacote = item.activityInfo.packageName
+            val linha = LinearLayout(this)
+            linha.orientation = LinearLayout.HORIZONTAL
+            linha.gravity = Gravity.CENTER_VERTICAL
+            linha.background = fundo(35f)
+            linha.setPadding(30, 25, 30, 25)
+            val icone = ImageView(this)
+            icone.setImageDrawable(item.loadIcon(packageManager))
+            linha.addView(icone, LinearLayout.LayoutParams(110, 110))
+            val nome = texto(item.loadLabel(packageManager).toString(), 18f)
+            nome.gravity = Gravity.CENTER_VERTICAL
+            nome.setPadding(35, 0, 0, 0)
+            linha.addView(nome)
+            linha.setOnClickListener {
+                val apps = appsAdicionados()
+                apps.add(pacote)
+                prefs.edit().putStringSet("apps", apps).apply()
+                mostrarInicio()
+            }
+            val p = LinearLayout.LayoutParams(-1, -2)
+            p.setMargins(0, 10, 0, 10)
+            linha.layoutParams = p
+            coluna.addView(linha)
+        }
+        val rolagem = ScrollView(this)
+        rolagem.addView(coluna)
+        tela.addView(rolagem, LinearLayout.LayoutParams(-1, 0, 1f))
+        conteudo.addView(tela)
     }
 
     private fun mostrarConfiguracoes() {
@@ -129,7 +223,9 @@ class MainActivity : Activity() {
         val atual = texto("Atual: $resolucao", 16f, Color.LTGRAY)
         val slider = SeekBar(this)
         slider.max = resolucoes.size - 1
-        slider.progress = resolucoes.indexOf(resolucao)
+        slider.progress = resolucoes.indexOf(resolucao).coerceAtLeast(0)
+        slider.progressTintList = ColorStateList.valueOf(Color.RED)
+        slider.thumbTintList = ColorStateList.valueOf(Color.RED)
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progresso: Int, doUsuario: Boolean) {
                 resolucao = resolucoes[progresso]
@@ -153,6 +249,7 @@ class MainActivity : Activity() {
         salvar.setTextColor(Color.WHITE)
         salvar.background = fundo(70f, Color.WHITE)
         salvar.setOnClickListener {
+            prefs.edit().putString("resolucao", resolucao).apply()
             Toast.makeText(this, "Resolução $resolucao salva", Toast.LENGTH_SHORT).show()
         }
         val restaurar = Button(this)
@@ -161,6 +258,7 @@ class MainActivity : Activity() {
         restaurar.background = fundo(70f)
         restaurar.setOnClickListener {
             resolucao = "1080x2400"
+            prefs.edit().putString("resolucao", resolucao).apply()
             Toast.makeText(this, "Resolução restaurada", Toast.LENGTH_SHORT).show()
             mostrarConfiguracoes()
         }
@@ -172,6 +270,7 @@ class MainActivity : Activity() {
         interruptor.isChecked = fpsAtivo
         interruptor.setOnCheckedChangeListener { _, ligado ->
             fpsAtivo = ligado
+            prefs.edit().putBoolean("fps", ligado).apply()
             mostrarConfiguracoes()
         }
         val p = LinearLayout.LayoutParams(-2, -2)
@@ -183,22 +282,22 @@ class MainActivity : Activity() {
     private fun barraInferior(): LinearLayout {
         val barra = LinearLayout(this)
         barra.orientation = LinearLayout.HORIZONTAL
-        barra.background = fundo(70f)
+        barra.background = fundo(90f)
         barra.setPadding(20, 15, 20, 15)
         val inicio = Button(this)
         inicio.text = "⌂"
         inicio.textSize = 26f
         inicio.setTextColor(Color.WHITE)
-        inicio.background = fundo(70f, Color.WHITE)
+        inicio.background = fundo(90f, Color.WHITE)
         inicio.setOnClickListener { mostrarInicio() }
         val config = Button(this)
         config.text = "⚙"
         config.textSize = 26f
         config.setTextColor(Color.LTGRAY)
-        config.background = fundo(70f)
+        config.background = fundo(90f)
         config.setOnClickListener { mostrarConfiguracoes() }
         barra.addView(inicio, LinearLayout.LayoutParams(0, -2, 1f))
         barra.addView(config, LinearLayout.LayoutParams(0, -2, 1f))
         return barra
     }
-} 
+}
