@@ -1,6 +1,9 @@
 package com.resolutionfirepro.app
 
 import android.app.Activity
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,8 +14,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
-import android.view.Choreographer
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -21,9 +27,6 @@ import rikka.shizuku.Shizuku
 
 object ContadorFps {
     private var view: TextView? = null
-    private var quadros = 0
-    private var ultimo = 0L
-    private var rodando = false
     fun mostrar(context: Context) {
         if (view != null) return
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -38,23 +41,10 @@ object ContadorFps {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.START; p.x = 30; p.y = 80
-        wm.addView(tv, p); view = tv; rodando = true
-        quadros = 0; ultimo = System.nanoTime()
-        val cb = object : Choreographer.FrameCallback {
-            override fun doFrame(t: Long) {
-                if (!rodando) return
-                quadros++
-                val agora = System.nanoTime()
-                if (agora - ultimo >= 1_000_000_000L) {
-                    view?.text = "$quadros FPS"; quadros = 0; ultimo = agora
-                }
-                Choreographer.getInstance().postFrameCallback(this)
-            }
-        }
-        Choreographer.getInstance().postFrameCallback(cb)
+        wm.addView(tv, p); view = tv
     }
+    fun definir(texto: String) { view?.post { view?.text = texto } }
     fun esconder(context: Context) {
-        rodando = false
         val v = view ?: return
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(v) } catch (e: Exception) {}
@@ -67,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var barra: LinearLayout
     private var fpsAtivo = false
     private var resolucao = "800x1600"
+    private var esticado = false
     private val resolucoes = listOf("1080x1920", "1080x1600", "1080x1440", "1080x1280", "800x1600")
     private val prefs by lazy { getSharedPreferences("dados", MODE_PRIVATE) }
 
@@ -83,10 +74,81 @@ class MainActivity : Activity() {
         raiz.addView(barra)
         setContentView(raiz)
         if (fpsAtivo && Settings.canDrawOverlays(this)) ContadorFps.mostrar(this)
+        vigiarApps()
+        atualizarFps()
         mostrarInicio()
     }
 
     private fun apps() = prefs.getStringSet("apps", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun temAcessoUso(): Boolean {
+        val ops = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun appAtual(): String? {
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val agora = System.currentTimeMillis()
+        val eventos = usm.queryEvents(agora - 15000, agora)
+        val evento = UsageEvents.Event()
+        var atual: String? = null
+        while (eventos.hasNextEvent()) {
+            eventos.getNextEvent(evento)
+            if (evento.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) atual = evento.packageName
+        }
+        return atual
+    }
+
+    private fun vigiarApps() {
+        Thread {
+            while (true) {
+                try {
+                    Thread.sleep(700)
+                    val atual = appAtual() ?: continue
+                    val escolhidos = apps()
+                    if (atual in escolhidos && !esticado) {
+                        val res = prefs.getString("resolucao", "800x1600") ?: "800x1600"
+                        if (comando("wm size $res")) esticado = true
+                    } else if (atual !in escolhidos && esticado) {
+                        if (comando("wm size reset; wm density reset")) esticado = false
+                    }
+                } catch (e: Exception) {}
+            }
+        }.start()
+    }
+
+    private fun atualizarFps() {
+        Thread {
+            while (true) {
+                try {
+                    Thread.sleep(1000)
+                    if (!prefs.getBoolean("fps", false)) continue
+                    val atual = appAtual()
+                    if (atual == null || atual !in apps()) {
+                        ContadorFps.definir("-- FPS")
+                    } else {
+                        ContadorFps.definir("${calcularFps(atual)} FPS")
+                    }
+                } catch (e: Exception) {}
+            }
+        }.start()
+    }
+
+    private fun calcularFps(pacote: String): Int {
+        val saida = comandoSaida("dumpsys gfxinfo $pacote framestats")
+        val tempos = mutableListOf<Long>()
+        for (linha in saida.lines()) {
+            val partes = linha.trim().split(",")
+            if (partes.size < 14) continue
+            val flags = partes[0].trim().toLongOrNull() ?: continue
+            val concluido = partes[13].trim().toLongOrNull() ?: continue
+            if (flags == 0L && concluido > 0) tempos.add(concluido)
+        }
+        if (tempos.isEmpty()) return 0
+        val maior = tempos.max()
+        return tempos.count { it > maior - 1_000_000_000L }
+    }
 
     private fun fundo(cantos: Float, borda: Int = Color.DKGRAY): GradientDrawable {
         val d = GradientDrawable()
@@ -102,25 +164,47 @@ class MainActivity : Activity() {
         return tv
     }
 
+    private fun logo(): TextView {
+        val tv = TextView(this)
+        val nome = SpannableString("RESOLUTION\nFIRE PRO")
+        nome.setSpan(ForegroundColorSpan(Color.rgb(255, 90, 0)), 11, 15,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        tv.text = nome; tv.textSize = 44f
+        tv.setTextColor(Color.WHITE); tv.typeface = Typeface.DEFAULT_BOLD
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(0, 30, 0, 30)
+        return tv
+    }
+
     private fun mostrarInicio() {
         atualizarBarra(0); conteudo.removeAllViews()
         val tela = LinearLayout(this)
         tela.orientation = LinearLayout.VERTICAL
         tela.setPadding(45, 45, 45, 20)
-        val logo = texto("RESOLUTION\nFIRE PRO", 44f, Color.WHITE, true)
-        logo.setPadding(0, 30, 0, 30); tela.addView(logo)
+        tela.addView(logo())
         val ok = try { Shizuku.pingBinder() } catch (e: Exception) { false }
         val status = texto(if (ok) "Shizuku  ✓" else "Shizuku  ✕", 20f,
             if (ok) Color.GREEN else Color.RED)
         status.background = fundo(60f, Color.WHITE)
         status.setPadding(45, 25, 45, 25)
-        status.setOnClickListener { pedirShizuku() }
+        status.setOnClickListener {
+            pedirShizuku()
+            if (!temAcessoUso()) {
+                Toast.makeText(this, "Ativa o acesso de uso pro Resolution Fire Pro",
+                    Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
         tela.addView(status, LinearLayout.LayoutParams(-2, -2))
+        if (!temAcessoUso()) {
+            val aviso = texto("⚠ Toca no Shizuku e ativa o acesso de uso,\nsenão a tela não estica só no app", 14f, Color.YELLOW)
+            aviso.setPadding(0, 25, 0, 0)
+            tela.addView(aviso)
+        }
         tela.addView(caixaApps())
         conteudo.addView(tela)
     }
-
-    private fun caixaApps(): LinearLayout {
+        private fun caixaApps(): LinearLayout {
         val caixa = LinearLayout(this)
         caixa.orientation = LinearLayout.VERTICAL
         caixa.background = fundo(60f); caixa.setPadding(30, 30, 30, 30)
@@ -196,33 +280,42 @@ class MainActivity : Activity() {
         }
     }
 
-        private fun comando(cmd: String): Boolean {
+    private fun processoShizuku(cmd: String): Process? {
         return try {
+            if (!Shizuku.pingBinder()) return null
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return null
             val metodo = Shizuku::class.java.getDeclaredMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java
-            )
+                "newProcess", Array<String>::class.java,
+                Array<String>::class.java, String::class.java)
             metodo.isAccessible = true
-            val processo = metodo.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
-            processo.waitFor() == 0
-        } catch (e: Exception) { false }
-        }
+            metodo.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+        } catch (e: Exception) { null }
+    }
+
+    private fun comando(cmd: String): Boolean {
+        val p = processoShizuku(cmd) ?: return false
+        return try { p.waitFor() == 0 } catch (e: Exception) { false }
+    }
+
+    private fun comandoSaida(cmd: String): String {
+        val p = processoShizuku(cmd) ?: return ""
+        return try {
+            val texto = p.inputStream.bufferedReader().readText()
+            p.waitFor(); texto
+        } catch (e: Exception) { "" }
+    }
 
     private fun aplicarEAbrir(pacote: String) {
         if (!pedirShizuku()) return
-        Toast.makeText(this, "Aplicando $resolucao...", Toast.LENGTH_SHORT).show()
-        Thread {
-            val ok = comando("wm size $resolucao")
-            runOnUiThread {
-                if (ok) packageManager.getLaunchIntentForPackage(pacote)?.let { startActivity(it) }
-                else Toast.makeText(this, "Não consegui aplicar a resolução", Toast.LENGTH_LONG).show()
-            }
-        }.start()
+        if (!temAcessoUso()) {
+            Toast.makeText(this, "Ativa o acesso de uso primeiro", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
+        }
+        Toast.makeText(this, "Abrindo, a tela estica sozinha", Toast.LENGTH_SHORT).show()
+        packageManager.getLaunchIntentForPackage(pacote)?.let { startActivity(it) }
     }
-
-    private fun mostrarSeletor() {
+        private fun mostrarSeletor() {
         atualizarBarra(0); conteudo.removeAllViews()
         val tela = LinearLayout(this)
         tela.orientation = LinearLayout.VERTICAL; tela.setPadding(45, 45, 45, 20)
@@ -306,6 +399,7 @@ class MainActivity : Activity() {
         restaurar.setOnClickListener {
             if (pedirShizuku()) Thread {
                 val ok = comando("wm size reset; wm density reset")
+                if (ok) esticado = false
                 runOnUiThread {
                     Toast.makeText(this, if (ok) "Tela restaurada pro normal"
                         else "Não consegui restaurar", Toast.LENGTH_LONG).show()
