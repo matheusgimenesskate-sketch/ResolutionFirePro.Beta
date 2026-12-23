@@ -280,7 +280,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun processoShizuku(cmd: String): Process? {
+  ): java.lang.Process? {
         return try {
             if (!Shizuku.pingBinder()) return null
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return null
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
                 "newProcess", Array<String>::class.java,
                 Array<String>::class.java, String::class.java)
             metodo.isAccessible = true
-            metodo.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+            metodo.invoke(null, arrayOf("sh", "-c", cmd), null, null) as java.lang.Process
         } catch (e: Exception) { null }
     }
 
