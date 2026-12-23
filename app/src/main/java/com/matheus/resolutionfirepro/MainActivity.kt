@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -20,6 +21,7 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var conteudo: FrameLayout
+    private lateinit var barra: LinearLayout
     private var fpsAtivo = false
     private var resolucao = "800x1600"
     private val resolucoes = listOf("1080x1920", "1080x1600", "1080x1440", "1080x1280", "800x1600")
@@ -34,7 +36,8 @@ class MainActivity : Activity() {
         raiz.setBackgroundColor(Color.BLACK)
         conteudo = FrameLayout(this)
         raiz.addView(conteudo, LinearLayout.LayoutParams(-1, 0, 1f))
-        raiz.addView(barraInferior())
+        barra = LinearLayout(this)
+        raiz.addView(barra)
         setContentView(raiz)
         mostrarInicio()
     }
@@ -69,6 +72,7 @@ class MainActivity : Activity() {
     }
 
     private fun mostrarInicio() {
+        atualizarBarra(0)
         conteudo.removeAllViews()
         val tela = LinearLayout(this)
         tela.orientation = LinearLayout.VERTICAL
@@ -118,6 +122,9 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
                 for (pacote in linha) row.addView(cardApp(pacote))
+                repeat(3 - linha.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                }
                 caixa.addView(row)
             }
         }
@@ -157,6 +164,7 @@ class MainActivity : Activity() {
     }
 
     private fun mostrarSeletor() {
+        atualizarBarra(0)
         conteudo.removeAllViews()
         val tela = LinearLayout(this)
         tela.orientation = LinearLayout.VERTICAL
@@ -209,6 +217,7 @@ class MainActivity : Activity() {
     }
 
     private fun mostrarConfiguracoes() {
+        atualizarBarra(1)
         conteudo.removeAllViews()
         val tela = LinearLayout(this)
         tela.orientation = LinearLayout.VERTICAL
@@ -279,25 +288,27 @@ class MainActivity : Activity() {
         conteudo.addView(tela)
     }
 
-    private fun barraInferior(): LinearLayout {
-        val barra = LinearLayout(this)
+    private fun atualizarBarra(ativa: Int) {
+        barra.removeAllViews()
         barra.orientation = LinearLayout.HORIZONTAL
-        barra.background = fundo(90f)
-        barra.setPadding(20, 15, 20, 15)
-        val inicio = Button(this)
-        inicio.text = "⌂"
-        inicio.textSize = 26f
-        inicio.setTextColor(Color.WHITE)
-        inicio.background = fundo(90f, Color.WHITE)
-        inicio.setOnClickListener { mostrarInicio() }
-        val config = Button(this)
-        config.text = "⚙"
-        config.textSize = 26f
-        config.setTextColor(Color.LTGRAY)
-        config.background = fundo(90f)
-        config.setOnClickListener { mostrarConfiguracoes() }
-        barra.addView(inicio, LinearLayout.LayoutParams(0, -2, 1f))
-        barra.addView(config, LinearLayout.LayoutParams(0, -2, 1f))
-        return barra
+        barra.gravity = Gravity.CENTER
+        barra.background = fundo(120f)
+        barra.setPadding(20, 20, 20, 20)
+        barra.addView(botaoNav("⌂", ativa == 0) { mostrarInicio() })
+        val espaco = View(this)
+        barra.addView(espaco, LinearLayout.LayoutParams(250, 1))
+        barra.addView(botaoNav("⚙", ativa == 1) { mostrarConfiguracoes() })
+    }
+
+    private fun botaoNav(icone: String, ativo: Boolean, aoClicar: () -> Unit): TextView {
+        val tv = texto(icone, 30f, if (ativo) Color.WHITE else Color.GRAY)
+        val circulo = GradientDrawable()
+        circulo.shape = GradientDrawable.OVAL
+        circulo.setColor(Color.BLACK)
+        circulo.setStroke(if (ativo) 4 else 2, if (ativo) Color.WHITE else Color.DKGRAY)
+        tv.background = circulo
+        tv.setOnClickListener { aoClicar() }
+        tv.layoutParams = LinearLayout.LayoutParams(180, 180)
+        return tv
     }
 }
